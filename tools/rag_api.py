@@ -16,6 +16,7 @@ import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from corpus_errata import annotate_results, build_chunk_index, load_errata
 from rag_index import create_query_encoder, load_index, search_index
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -29,12 +30,16 @@ _embn = None
 _chunks = None
 _model = None
 _model_name = None
+_errata = None
+_chunks_by_key = None
 
 
 def load():
-    global _embn, _chunks, _model_name
+    global _embn, _chunks, _model_name, _errata, _chunks_by_key
     cfg, _embn, _chunks = load_index(IDX)
     _model_name = cfg["model"]
+    _errata = load_errata()
+    _chunks_by_key = build_chunk_index(_chunks) if _errata else {}
     print(
         f"[rag-api] index loaded: {len(_chunks)} chunks, dim {cfg['dim']}",
         flush=True,
@@ -59,6 +64,12 @@ def search(q, k=5, topic=None, threshold=0.0):
 
 def search_response(q, k=5, topic=None, threshold=0.0):
     results = search(q, k, topic, threshold)
+    errata = _errata if _errata is not None else load_errata()
+    if errata:
+        lookup = _chunks_by_key
+        if lookup is None:
+            lookup = build_chunk_index(_chunks or [])
+        annotate_results(results, errata, chunks_by_key=lookup)
     return {"query": q, "count": len(results), "results": results}
 
 
@@ -136,7 +147,7 @@ def main(argv=None):
     args = parse_args(argv)
     if not os.path.exists(os.path.join(IDX, "config.json")):
         print(
-            f"[rag-api] индекс не найден: {IDX}. Сначала: make corpus-fetch "
+            f"[rag-api] Индекс не найден: {IDX}. Сначала: make corpus-fetch "
             "(см. docs/GOOGLE-DRIVE.md)",
             flush=True,
         )

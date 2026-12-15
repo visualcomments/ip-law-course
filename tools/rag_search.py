@@ -7,13 +7,14 @@ Requires an installed index and the fastembed query encoder.
 Dirs (env): COURSE_INDEX_DIR (default $COURSE_CORPUS_ROOT/index).
 
 Usage:
-  python tools/rag_search.py "критерии патентоспособности" -k 5 [--json]
+  python tools/rag_search.py "правовой режим патента" -k 5 [--json]
 """
 import argparse
 import json
 import os
 import sys
 
+from corpus_errata import annotate_results, build_chunk_index, load_errata
 from rag_index import create_query_encoder, load_index, search_index
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -33,8 +34,8 @@ def main():
 
     if not os.path.exists(os.path.join(IDX, "config.json")):
         sys.stderr.write(
-            f"[rag_search] индекс не найден в {IDX}\n"
-            "Выполните: make corpus-fetch (см. docs/GOOGLE-DRIVE.md)\n"
+            f"[rag_search] Индекс не найден в {IDX}\n"
+            "Установите: make corpus-fetch (см. docs/GOOGLE-DRIVE.md)\n"
         )
         return 2
     try:
@@ -43,7 +44,7 @@ def main():
         model = create_query_encoder(config["model"])
     except ImportError as e:
         sys.stderr.write(
-            f"[rag_search] нужны зависимости (numpy, fastembed): {e}\n"
+            f"[rag_search] Нужны зависимости (numpy, fastembed): {e}\n"
         )
         return 2
 
@@ -55,6 +56,9 @@ def main():
     except ValueError as e:
         sys.stderr.write(f"[rag_search] {e}\n")
         return 2
+    errata = load_errata()
+    if errata and out:
+        annotate_results(out, errata, chunks_by_key=build_chunk_index(chunks))
     if a.json:
         print(
             json.dumps(
@@ -66,8 +70,16 @@ def main():
         return 0
     print(f"query: {a.query} | count: {len(out)}")
     for r in out:
-        print(f"  {r['score']:.3f} | {r['file']} | фрагмент #{r['chunk_id']}")
+        print(f"  {r['score']:.3f} | {r['file']} | Фрагмент #{r['chunk_id']}")
         print(f"    {r['snippet'][:110]}")
+        for w in r.get("warnings") or []:
+            sources = "; ".join(
+                f"{s.get('file')} · фрагмент #{s.get('chunk_id')} ({s.get('label', '')})"
+                for s in (w.get("correct_sources") or [])
+            )
+            print(f"    [ERRATA {w.get('errata_id')}] {w.get('correct_explanation')}")
+            if sources:
+                print(f"    Корректные источники: {sources}")
     return 0
 
 
